@@ -3,23 +3,43 @@ name: CI
 on:
   push:
   pull_request:
+  workflow_dispatch:
 
 jobs:
-  build:
+  test:
+    name: Tests and report (Python ${{ matrix.python-version }})
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.10", "3.12"]
 
     steps:
-    - uses: actions/checkout@v3
+      - uses: actions/checkout@v4
 
-    - name: Set up Python
-      uses: actions/setup-python@v4
-      with:
-        python-version: '3.10'
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
 
-    - name: Install dependencies
-      run: |
-        pip install -r requirements.txt
-        pip install pytest
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt
 
-    - name: Run tests
-      run: pytest -q
+      - name: Run tests
+        run: python -m pytest -q
+
+      - name: Generate the report from the raw data
+        run: python src/analyze.py --output build/final_report.json
+
+      - name: Check the committed report is up to date
+        run: |
+          python - <<'EOF'
+          import json, sys
+          committed = json.load(open("final_report.json", encoding="utf-8"))
+          generated = json.load(open("build/final_report.json", encoding="utf-8"))
+          if committed != generated:
+              sys.exit("final_report.json is out of date: run python src/analyze.py and commit it.")
+          print("final_report.json matches the data.")
+          EOF
